@@ -2101,3 +2101,62 @@ body.nv-narrow .model-badge {
   padding: 2px 7px;
   font-size: 11px;
 }
+
+/* Compact embed mode (?embed=1, used by X Player Card / iframe embeds) */
+body.bc-embed header {
+  gap: 5px;
+  padding: 0 6px;
+}
+
+body.bc-embed #openBtn,
+body.bc-embed #saveBtn,
+body.bc-embed #aboutBtn,
+body.bc-embed #mobileOpenBtn,
+body.bc-embed #statsDownloadBtn,
+body.bc-embed header > .tb-divider {
+  display: none;
+}
+
+body.bc-embed .mini-slider {
+  width: 46px;
+}
+
+body.bc-embed .model-select {
+  max-width: 132px;
+  padding: 0 24px 0 8px;
+}
+
+body.bc-embed #saveStatsBtn {
+  padding: 0 7px;
+  gap: 4px;
+}
+
+body.bc-embed progress {
+  inline-size: 26px;
+}
+
+body.bc-embed .model-badge {
+  max-width: 96px;
+}
+
+body.bc-embed .embed-full-link {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 0.5px solid rgba(96, 165, 250, 0.55);
+  border-radius: 7px;
+  background: rgba(59, 130, 246, 0.18);
+  color: #dbeafe;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+body.bc-embed .embed-full-link:hover {
+  background: rgba(59, 130, 246, 0.3);
+  border-color: rgba(147, 197, 253, 0.8);
+}

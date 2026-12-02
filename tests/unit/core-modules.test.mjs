@@ -54,7 +54,7 @@ test('MODEL_MENU matches brainchop-test layout & icons (excluding DK-50 and lesi
 })
 
 test('parseUrlOptions handles power-user URL flags safely', () => {
-  const opts = parseUrlOptions('?model=mindgrab&backend=cpu&webgpuMode=low-memory&viewer=webgpu&ct=1&comply=true&border=2.5&legacyCleanup=1')
+  const opts = parseUrlOptions('?model=mindgrab&backend=cpu&webgpuMode=low-memory&viewer=webgpu&ct=1&comply=true&border=2.5&legacyCleanup=1&embed=1')
   assert.deepEqual(opts, {
     model: 'mindgrab',
     backend: 'cpu',
@@ -64,11 +64,13 @@ test('parseUrlOptions handles power-user URL flags safely', () => {
     comply: true,
     borderMm: 2.5,
     legacyCleanup: true,
+    embed: true,
   })
   const fallback = parseUrlOptions('?backend=bogus&webgpuMode=nope&border=-3')
   assert.equal(fallback.backend, 'auto')
   assert.equal(fallback.webgpuMode, 'auto')
   assert.equal(fallback.borderMm, undefined)
+  assert.equal(fallback.embed, false)
 })
 
 test('CITATIONS lists Aperture Neuro 2024 primary, MindGrab 2026, and JOSS 2023', () => {

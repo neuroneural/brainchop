@@ -80,18 +80,22 @@ async function openCacheSafe(cacheName) {
 
 async function networkFirstNavigation(request, relPath) {
   const cache = await openCacheSafe(SHELL_CACHE);
-  const isV3 = relPath === 'v3' || relPath.startsWith('v3/');
+  const isStandaloneSubpage =
+    relPath === 'v3' ||
+    relPath.startsWith('v3/') ||
+    relPath === 'play' ||
+    relPath.startsWith('play/');
   try {
     const response = await fetch(request);
-    if (cache && isCacheableBasicResponse(response) && !isV3) {
+    if (cache && isCacheableBasicResponse(response) && !isStandaloneSubpage) {
       cache.put(new URL('./index.html', self.registration.scope), response.clone()).catch(() => {});
     }
     return response;
   } catch {
     return (
       (cache && (await cache.match(request, { ignoreSearch: true, ignoreVary: true }))) ||
-      (cache && !isV3 && (await cache.match(new URL('./index.html', self.registration.scope), { ignoreVary: true }))) ||
-      (cache && !isV3 && (await cache.match(new URL('./', self.registration.scope), { ignoreVary: true }))) ||
+      (cache && !isStandaloneSubpage && (await cache.match(new URL('./index.html', self.registration.scope), { ignoreVary: true }))) ||
+      (cache && !isStandaloneSubpage && (await cache.match(new URL('./', self.registration.scope), { ignoreVary: true }))) ||
       new Response('BrainChop is offline and not yet cached.', {
         status: 503,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },

@@ -109,6 +109,7 @@ export function findModelEntry(idOrAlias) {
  *   ?comply=1
  *   ?border=<mm>         (MindGrab mask dilation in mm)
  *   ?legacyCleanup=1     (label models only)
+ *   ?embed=1             (compact iframe / social-card embed layout)
  */
 export function parseUrlOptions(search = '') {
   const params = new URLSearchParams(search)
@@ -142,5 +143,6 @@ export function parseUrlOptions(search = '') {
     comply: flag('comply'),
     borderMm,
     legacyCleanup: flag('legacyCleanup'),
+    embed: flag('embed'),
   }
 }

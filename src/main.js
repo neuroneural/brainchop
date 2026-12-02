@@ -228,6 +228,11 @@ function showErrorModal(title, error) {
 
 async function main() {
   const urlOpts = parseUrlOptions(window.location.search)
+  if (urlOpts.embed) {
+    document.body.classList.add('bc-embed')
+    const fullAppLink = $('embedFullAppLink')
+    if (fullAppLink) fullAppLink.hidden = false
+  }
 
   const opacitySlider0 = $('opacitySlider0')
   const opacitySlider1 = $('opacitySlider1')
