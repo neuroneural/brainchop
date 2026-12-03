@@ -458,15 +458,28 @@ try {
   const confInParsed = parseNiftiGz(await confInDl.path())
   assert.deepEqual(confInParsed.dims, [3, 256, 256, 256], 'Conformed input must be 256^3')
 
-  // Save Scene (.nvd)
+  // Save Scene (.nvd) — verify gzip compression
   await page.click('#saveBtn')
   await page.waitForSelector('.save-sheet')
   const [nvdDl] = await Promise.all([
     page.waitForEvent('download'),
     page.click('.save-opt:has-text("Scene (.nvd)")'),
   ])
+  await page.waitForFunction(() => !window.__brainchop.busy, { timeout: 30_000 })
   assert.ok(nvdDl.suggestedFilename().endsWith('.nvd'))
-  console.log(`  OK [Save Modal]: FS int16 (max=${maxFs}), Binary Mask (${maskFg.toLocaleString()} vox), Conformed 256^3, Conformed Input, and .nvd verified.`)
+  const nvdRaw = fs.readFileSync(await nvdDl.path())
+  assert.equal(nvdRaw[0], 0x1f, 'Saved .nvd should be gzip-compressed (byte 0 = 0x1f)')
+  assert.equal(nvdRaw[1], 0x8b, 'Saved .nvd should be gzip-compressed (byte 1 = 0x8b)')
+  const nvdInflated = zlib.gunzipSync(nvdRaw)
+  assert.ok(
+    nvdRaw.byteLength < nvdInflated.byteLength,
+    `Expected compressed .nvd (${nvdRaw.byteLength} B) < inflated (${nvdInflated.byteLength} B)`,
+  )
+  console.log(
+    `  OK [Save Modal]: FS int16 (max=${maxFs}), Binary Mask (${maskFg.toLocaleString()} vox), ` +
+      `Conformed 256^3, Conformed Input, and gzipped .nvd ` +
+      `(${(nvdRaw.byteLength / 1024 / 1024).toFixed(2)} MB vs ${(nvdInflated.byteLength / 1024 / 1024).toFixed(2)} MB raw) verified.`,
+  )
 
   // =========================================================================
   // 3. Clean Footer, About -> Cite Modal, Granular Diagnostics, /v3/ Route & Mobile Layout
@@ -557,6 +570,20 @@ try {
     { timeout: 30_000 },
   )
   assert.equal(await page.evaluate(() => window.__brainchop.seg), null, 'Opening a new volume should clear previous segmentation')
+
+  // Round-trip open the gzip-compressed .nvd scene saved above
+  await page.click('#openBtn')
+  await page.waitForSelector('.open-sheet')
+  await page.locator('#openInputScene').setInputFiles({
+    name: 'brainchop.nvd',
+    mimeType: 'application/gzip',
+    buffer: nvdRaw,
+  })
+  await page.waitForFunction(
+    () => !document.getElementById('appDialog')?.open && window.__brainchop.nv.volumes.length === 2 && !window.__brainchop.busy,
+    { timeout: 30_000 },
+  )
+  await waitTwoFrames(page)
 
   // Mobile narrow layout + footer Open button + iOS Safari capability adaptation
   const mobCtx = await browser.newContext({

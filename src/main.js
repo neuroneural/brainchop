@@ -1323,10 +1323,18 @@ async function main() {
     }
   }
 
-  function saveScene() {
+  async function saveScene() {
     if (!nv.volumes.length) return
-    nv.saveDocument('brainchop.nvd')
-    setStatusText('Saved scene (.nvd)')
+    setBusy(true)
+    setStatusText('Saving scene (.nvd)\u2026')
+    try {
+      await nv.saveDocument('brainchop.nvd')
+      setStatusText('Saved scene (.nvd)')
+    } catch (error) {
+      showErrorModal('Save failed', error)
+    } finally {
+      setBusy(false)
+    }
   }
 
   function openSaveModal() {
