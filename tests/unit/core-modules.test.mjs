@@ -54,11 +54,12 @@ test('MODEL_MENU matches brainchop-test layout & icons (excluding DK-50 and lesi
 })
 
 test('parseUrlOptions handles power-user URL flags safely', () => {
-  const opts = parseUrlOptions('?model=mindgrab&backend=cpu&webgpuMode=low-memory&viewer=webgpu&ct=1&comply=true&border=2.5&legacyCleanup=1&embed=1')
+  const opts = parseUrlOptions('?model=mindgrab&backend=cpu&webgpuMode=low-memory&disableSubgroups=1&viewer=webgpu&ct=1&comply=true&border=2.5&legacyCleanup=1&embed=1')
   assert.deepEqual(opts, {
     model: 'mindgrab',
     backend: 'cpu',
     webgpuMode: 'low-memory',
+    disableSubgroups: true,
     viewer: 'webgpu',
     ct: true,
     comply: true,
@@ -69,6 +70,7 @@ test('parseUrlOptions handles power-user URL flags safely', () => {
   const fallback = parseUrlOptions('?backend=bogus&webgpuMode=nope&border=-3')
   assert.equal(fallback.backend, 'auto')
   assert.equal(fallback.webgpuMode, 'auto')
+  assert.equal(fallback.disableSubgroups, false)
   assert.equal(fallback.borderMm, undefined)
   assert.equal(fallback.embed, false)
 })
@@ -260,13 +262,14 @@ test('computeStageTimings & parseV4PlanFromLog extract granular stage timings an
   assert.equal(timings.Total_t, '3.2000')
 
   const plan = parseV4PlanFromLog([
-    '[WebGPU-V4] layout=LowMem128 exec=paced reason=override probe=12.4ms',
+    '[WebGPU-V4] layout=LowMem128 exec=paced reason=override probe=12.4ms sg=subgroups32(32-32)',
   ])
   assert.deepEqual(plan, {
     WebGPU_V4_Layout: 'LowMem128',
     WebGPU_V4_Exec: 'paced',
     WebGPU_V4_Reason: 'override',
     WebGPU_V4_Probe: '12.4ms',
+    WebGPU_V4_Subgroups: 'subgroups32(32-32)',
   })
 })
 

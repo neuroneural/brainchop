@@ -808,6 +808,7 @@ async function main() {
         gzipOutput: false,
         backend: urlOpts.backend,
         webgpuMode: urlOpts.webgpuMode,
+        disableSubgroups: urlOpts.disableSubgroups || undefined,
         ct: urlOpts.ct || undefined,
         comply: urlOpts.comply || undefined,
         onLog: (line) => {

@@ -104,6 +104,7 @@ export function findModelEntry(idOrAlias) {
  *   ?model=mindgrab|mindmap|pve|mindsnap|mindmap-fast
  *   ?backend=auto|webgpu|webgl2|cpu   (alias: ?inference=...)
  *   ?webgpuMode=auto|standard|low-memory|recalibrate
+ *   ?disableSubgroups=1  (force WebGPU shared-memory epilogue)
  *   ?viewer=webgl2|webgpu
  *   ?ct=1
  *   ?comply=1
@@ -138,6 +139,7 @@ export function parseUrlOptions(search = '') {
     model: params.get('model') || null,
     backend,
     webgpuMode,
+    disableSubgroups: flag('disableSubgroups'),
     viewer,
     ct: flag('ct'),
     comply: flag('comply'),

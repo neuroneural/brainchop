@@ -121,10 +121,12 @@ export function parseV4PlanFromLog(log = []) {
   const exec = pick('exec')
   const reason = pick('reason')
   const probe = pick('probe')
+  const sg = pick('sg')
   if (layout) out.WebGPU_V4_Layout = layout
   if (exec) out.WebGPU_V4_Exec = exec
   if (reason) out.WebGPU_V4_Reason = reason
   if (probe) out.WebGPU_V4_Probe = probe
+  if (sg) out.WebGPU_V4_Subgroups = sg
   return out
 }
 
@@ -168,6 +170,10 @@ export async function formatDiagnosticsReport({
     WebGPU_Supported: Boolean(gpu.supported),
     WebGPU_F16: Boolean(gpu.hasShaderF16),
     WebGPU_Subgroups: Boolean(gpu.hasSubgroups),
+    WebGPU_Subgroup_Range:
+      adapter?.info?.subgroupMinSize && adapter?.info?.subgroupMaxSize
+        ? `${adapter.info.subgroupMinSize}-${adapter.info.subgroupMaxSize}`
+        : null,
     WebGPU_LowMem: Boolean(gpu.lowMemoryRequired),
     WebGPU_Adapter: adapter
       ? `${adapter.info?.vendor ?? ''} ${adapter.info?.architecture ?? ''} ${adapter.info?.description ?? ''}`.trim() ||
