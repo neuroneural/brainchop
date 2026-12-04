@@ -20,7 +20,9 @@ import {
   getLabelHistogramU8,
 } from './stats.js'
 import {
-  decodeTissueVolumeToFloat32,
+  decodeTissueVolume,
+  readTissueFraction,
+  buildTissueNativeHeaderOverrides,
   buildCatLiteRgbaComposite,
   buildRasHdrOverrides,
   updateCatLiteRgbaOpacity,
@@ -272,7 +274,8 @@ async function main() {
   // seg shapes:
   //   { kind: 'labels', entry, rawImage, labels (Uint8Array), colormap, fullLut, stats: null }
   //   { kind: 'mask', entry, rawImage, rawMask, mask (Uint8Array), stats: null }
-  //   { kind: 'tissues', entry, maps: [gm, wm, csf], rawTissues, tissues, rgba,
+  //   { kind: 'tissues', entry, maps: [gm, wm, csf] (zero-copy Uint8Array or Float32Array),
+  //     rawTissues: { gm, wm, csf }, tissues, rgba,
   //     activeAlphaOffsets, activeBaseAlpha, rasLayout, overlay, stats: null }
   let isolatedLabel = null
   let isolatedTissueIndex = null
@@ -719,35 +722,38 @@ async function main() {
         vy = by
         vz = bz
       }
-    } else if (probMap && !(probMap[centerIdx] >= 0.5)) {
-      let bestDist = Infinity
-      let bx = rx
-      let by = ry
-      let bz = rz
-      let idx = 0
-      for (let z = 0; z < nz; z++) {
-        const dz = z - vz
-        const dz2 = dz * dz
-        for (let y = 0; y < ny; y++) {
-          const dy = y - vy
-          const dyz2 = dy * dy + dz2
-          for (let x = 0; x < nx; x++, idx++) {
-            if (!(probMap[idx] >= 0.5)) continue
-            const dx = x - vx
-            const d2 = dx * dx + dyz2
-            if (d2 < bestDist) {
-              bestDist = d2
-              bx = x
-              by = y
-              bz = z
+    } else if (probMap) {
+      const probThresh = probMap instanceof Uint8Array ? 128 : 0.5
+      if (!(probMap[centerIdx] >= probThresh)) {
+        let bestDist = Infinity
+        let bx = rx
+        let by = ry
+        let bz = rz
+        let idx = 0
+        for (let z = 0; z < nz; z++) {
+          const dz = z - vz
+          const dz2 = dz * dz
+          for (let y = 0; y < ny; y++) {
+            const dy = y - vy
+            const dyz2 = dy * dy + dz2
+            for (let x = 0; x < nx; x++, idx++) {
+              if (!(probMap[idx] >= probThresh)) continue
+              const dx = x - vx
+              const d2 = dx * dx + dyz2
+              if (d2 < bestDist) {
+                bestDist = d2
+                bx = x
+                by = y
+                bz = z
+              }
             }
           }
         }
-      }
-      if (Number.isFinite(bestDist)) {
-        vx = bx
-        vy = by
-        vz = bz
+        if (Number.isFinite(bestDist)) {
+          vx = bx
+          vy = by
+          vz = bz
+        }
       }
     }
 
@@ -855,10 +861,10 @@ async function main() {
         const gmVol = parseUncompressedNifti1(result.tissues.gm)
         const wmVol = parseUncompressedNifti1(result.tissues.wm)
         const csfVol = parseUncompressedNifti1(result.tissues.csf)
-        const floatMaps = [
-          decodeTissueVolumeToFloat32(gmVol),
-          decodeTissueVolumeToFloat32(wmVol),
-          decodeTissueVolumeToFloat32(csfVol),
+        const tissueMaps = [
+          decodeTissueVolume(gmVol),
+          decodeTissueVolume(wmVol),
+          decodeTissueVolume(csfVol),
         ]
         const rasLayout =
           base.dimsRAS && base.img2RASstart && base.img2RASstep
@@ -869,7 +875,7 @@ async function main() {
               }
             : null
 
-        const comp = buildCatLiteRgbaComposite(floatMaps, entry, null, opacity, rasLayout)
+        const comp = buildCatLiteRgbaComposite(tissueMaps, entry, null, opacity, rasLayout)
         const rasVolOverrides = comp.isRasOrdered
           ? {
               dims: [...rasLayout.dimsRAS],
@@ -910,8 +916,12 @@ async function main() {
         seg = {
           kind: 'tissues',
           entry,
-          maps: floatMaps,
-          rawTissues: result.tissues,
+          maps: tissueMaps,
+          rawTissues: {
+            gm: result.tissues.gm,
+            wm: result.tissues.wm,
+            csf: result.tissues.csf,
+          },
           tissues: comp.tissues,
           rasLayout: comp.isRasOrdered ? rasLayout : null,
           rgba: comp.rgba,
@@ -1104,7 +1114,13 @@ async function main() {
     if (seg.kind === 'tissues') {
       const [gm, wm] = seg.maps
       const out = new Uint8Array(gm.length)
-      for (let i = 0; i < gm.length; i++) out[i] = gm[i] + wm[i] >= 0.5 ? 1 : 0
+      if (gm instanceof Uint8Array && wm instanceof Uint8Array) {
+        for (let i = 0; i < gm.length; i++) out[i] = gm[i] + wm[i] >= 128 ? 1 : 0
+      } else {
+        for (let i = 0; i < gm.length; i++) {
+          out[i] = readTissueFraction(gm, i) + readTissueFraction(wm, i) >= 0.5 ? 1 : 0
+        }
+      }
       return out
     }
     return null
@@ -1129,15 +1145,7 @@ async function main() {
       if (seg.kind === 'tissues') {
         const keys = ['gm', 'wm', 'csf']
         for (let i = 0; i < keys.length; i++) {
-          const hdr = makeNativeHeaderCopy(base.hdr, {
-            datatypeCode: 16,
-            numBitsPerVoxel: 32,
-            scl_slope: 1,
-            scl_inter: 0,
-            cal_min: 0,
-            cal_max: 1,
-            intent_code: 1001,
-          })
+          const hdr = makeNativeHeaderCopy(base.hdr, buildTissueNativeHeaderOverrides(seg.maps[i]))
           await downloadVolume(hdr, seg.maps[i], `${stem}_${keys[i]}_native.nii.gz`)
         }
       } else if (seg.kind === 'mask') {
@@ -1217,15 +1225,7 @@ async function main() {
           niimath.setOutputDataType('float')
           const keys = ['gm', 'wm', 'csf']
           for (let i = 0; i < keys.length; i++) {
-            const hdr = makeNativeHeaderCopy(base.hdr, {
-              datatypeCode: 16,
-              numBitsPerVoxel: 32,
-              scl_slope: 1,
-              scl_inter: 0,
-              cal_min: 0,
-              cal_max: 1,
-              intent_code: 1001,
-            })
+            const hdr = makeNativeHeaderCopy(base.hdr, buildTissueNativeHeaderOverrides(seg.maps[i]))
             const rawNii = await serializeVolumeToBytes(hdr, seg.maps[i], `${keys[i]}.nii`)
             const outFile = await niimath
               .image(rawNii, `${keys[i]}.nii`)
@@ -2128,7 +2128,7 @@ async function main() {
       let bestIdx = null
       let bestVal = 0
       for (let t = 0; t < 3; t++) {
-        const v = seg.maps[t][idx]
+        const v = readTissueFraction(seg.maps[t], idx)
         if (Number.isFinite(v) && v > bestVal) {
           bestVal = v
           bestIdx = t
@@ -2173,9 +2173,9 @@ async function main() {
       if (segments.length > 1) segments.pop()
       const idx = rasToNativeIndex(nv.volumes[0], crosshairVox)
       if (idx !== null) {
-        const gm = seg.maps[0][idx] || 0
-        const wm = seg.maps[1][idx] || 0
-        const csf = seg.maps[2][idx] || 0
+        const gm = readTissueFraction(seg.maps[0], idx)
+        const wm = readTissueFraction(seg.maps[1], idx)
+        const csf = readTissueFraction(seg.maps[2], idx)
         if (gm + wm + csf >= 0.005) {
           tissueNode = document.createElement('span')
           tissueNode.className = 'loc-seg loc-tissues'

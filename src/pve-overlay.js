@@ -1,10 +1,10 @@
 // Single-RGBA32 display compositor and partial-volume statistics for continuous PVE
-// continuous tissue fraction maps ([GM, WM, CSF]) produced by @brainchop/core's
-// `segmentTissues()`.
+// tissue fraction maps ([GM, WM, CSF]) produced by @brainchop/core's `segmentTissues()`.
 //
 // Replacing 3 separate overlays with a single DT_RGBA32 overlay cuts VRAM by 3x
-// and lets NiiVue reuse one RGBA8 3D texture in place while keeping the 3
-// pristine Float32 fraction maps in JS for Save, Stats, and Alt-click isolation.
+// and lets NiiVue reuse one RGBA8 3D texture in place, while keeping zero-copy
+// Uint8Array (scl_slope=1/255) views in JS for Save, Stats, and Alt-click isolation
+// instead of allocating 3 × 64 MiB Float32Arrays (192 MiB saved at 256³).
 
 const DEFAULT_TISSUES = [
   { name: 'gm', displayName: 'Gray Matter', tint: [255, 64, 64] },
@@ -17,6 +17,8 @@ const DISPLAY_NAMES = {
   wm: 'White Matter',
   csf: 'CSF',
 }
+
+const U8_TO_FRAC = Float64Array.from({ length: 256 }, (_, i) => i / 255)
 
 export function resolveCatLiteTissues(modelEntry) {
   const src =
@@ -32,6 +34,18 @@ export function resolveCatLiteTissues(modelEntry) {
       tint: Array.isArray(t?.tint) && t.tint.length >= 3 ? t.tint : DEFAULT_TISSUES[idx].tint,
     }
   })
+}
+
+/**
+ * Return true when a parsed NIfTI-1 volume is already unit-quantized Uint8
+ * (`DT_UINT8`, `scl_slope = 1/255`, `scl_inter = 0`) and can be used directly
+ * as a zero-copy `Uint8Array` view without allocating a 4x larger Float32Array.
+ */
+export function isUnitQuantizedUint8Volume(vol) {
+  if (!(vol?.img instanceof Uint8Array)) return false
+  const slope = Number.isFinite(vol.hdr?.scl_slope) && vol.hdr.scl_slope !== 0 ? vol.hdr.scl_slope : 1
+  const inter = Number.isFinite(vol.hdr?.scl_inter) ? vol.hdr.scl_inter : 0
+  return Math.abs(slope - 1 / 255) <= 1e-6 && Math.abs(inter) <= 1e-6
 }
 
 /**
@@ -57,9 +71,58 @@ export function decodeTissueVolumeToFloat32(vol) {
 }
 
 /**
- * Composite [GM, WM, CSF] Float32 probability maps into a single DT_RGBA32
- * Uint8Array. When `rasLayout` is supplied, writes directly in NiiVue's RAS
- * texture layout so NiiVue passes the buffer straight to texSubImage3D.
+ * Return a zero-copy `Uint8Array` view when `vol` is unit-quantized
+ * (`scl_slope = 1/255, scl_inter = 0`), falling back to `Float32Array` for
+ * float32 or non-standard scaling.
+ */
+export function decodeTissueVolume(vol) {
+  if (isUnitQuantizedUint8Volume(vol)) return vol.img
+  return decodeTissueVolumeToFloat32(vol)
+}
+
+/**
+ * Read a tissue probability fraction in [0, 1] at voxel `idx` from either a
+ * zero-copy `Uint8Array` (`v / 255`) or a `Float32Array` map.
+ */
+export function readTissueFraction(map, idx) {
+  if (!map) return 0
+  const raw = map[idx]
+  if (!(raw > 0)) return 0
+  return map instanceof Uint8Array ? U8_TO_FRAC[raw] : raw
+}
+
+/**
+ * Build NIfTI-1 header overrides matching the storage datatype of a tissue map
+ * (`DT_UINT8` with `scl_slope = 1/255` for zero-copy views, `DT_FLOAT32` for floats).
+ */
+export function buildTissueNativeHeaderOverrides(map) {
+  if (map instanceof Uint8Array) {
+    return {
+      datatypeCode: 2,
+      numBitsPerVoxel: 8,
+      scl_slope: 1 / 255,
+      scl_inter: 0,
+      cal_min: 0,
+      cal_max: 1,
+      intent_code: 1001,
+    }
+  }
+  return {
+    datatypeCode: 16,
+    numBitsPerVoxel: 32,
+    scl_slope: 1,
+    scl_inter: 0,
+    cal_min: 0,
+    cal_max: 1,
+    intent_code: 1001,
+  }
+}
+
+/**
+ * Composite [GM, WM, CSF] probability maps (`Uint8Array` scaled by 1/255 or
+ * `Float32Array` in [0, 1]) into a single DT_RGBA32 Uint8Array. When `rasLayout`
+ * is supplied, writes directly in NiiVue's RAS texture layout so NiiVue passes
+ * the buffer straight to texSubImage3D.
  */
 export function buildCatLiteRgbaComposite(
   maps,
@@ -84,6 +147,17 @@ export function buildCatLiteRgbaComposite(
   const use1 = isolatedIndex === null || isolatedIndex === 1
   const use2 = isolatedIndex === null || isolatedIndex === 2
 
+  const u8_0 = gm instanceof Uint8Array
+  const u8_1 = wm instanceof Uint8Array
+  const u8_2 = csf instanceof Uint8Array
+  let minProbU8 = 256
+  for (let v = 0; v <= 255; v++) {
+    if (U8_TO_FRAC[v] >= minProb) {
+      minProbU8 = v
+      break
+    }
+  }
+
   const op = Math.max(0, Math.min(1, Number(opacity) || 0))
   const opScale = Math.round(op * 256)
 
@@ -97,12 +171,24 @@ export function buildCatLiteRgbaComposite(
 
   const rgba = new Uint8Array(n * 4)
   let activeCount = 0
-  for (let i = 0; i < n; i++) {
-    const p0 = use0 ? gm[i] : 0
-    const p1 = use1 ? wm[i] : 0
-    const p2 = use2 ? csf[i] : 0
-    if (p0 >= minProb || p1 >= minProb || p2 >= minProb) {
-      activeCount++
+  if (u8_0 && u8_1 && u8_2) {
+    for (let i = 0; i < n; i++) {
+      if (
+        (use0 && gm[i] >= minProbU8) ||
+        (use1 && wm[i] >= minProbU8) ||
+        (use2 && csf[i] >= minProbU8)
+      ) {
+        activeCount++
+      }
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      const p0 = use0 ? (u8_0 ? U8_TO_FRAC[gm[i]] : gm[i]) : 0
+      const p1 = use1 ? (u8_1 ? U8_TO_FRAC[wm[i]] : wm[i]) : 0
+      const p2 = use2 ? (u8_2 ? U8_TO_FRAC[csf[i]] : csf[i]) : 0
+      if (p0 >= minProb || p1 >= minProb || p2 >= minProb) {
+        activeCount++
+      }
     }
   }
 
@@ -112,9 +198,9 @@ export function buildCatLiteRgbaComposite(
   const MIN_TXL = 2 / 256
 
   const writeVoxel = (srcIdx, dstIdx) => {
-    const p0 = use0 ? gm[srcIdx] : 0
-    const p1 = use1 ? wm[srcIdx] : 0
-    const p2 = use2 ? csf[srcIdx] : 0
+    const p0 = use0 ? (u8_0 ? U8_TO_FRAC[gm[srcIdx]] : gm[srcIdx]) : 0
+    const p1 = use1 ? (u8_1 ? U8_TO_FRAC[wm[srcIdx]] : wm[srcIdx]) : 0
+    const p2 = use2 ? (u8_2 ? U8_TO_FRAC[csf[srcIdx]] : csf[srcIdx]) : 0
     if (p0 < minProb && p1 < minProb && p2 < minProb) return
 
     let accR = 0
@@ -278,6 +364,9 @@ export function computeCatLiteStats(
   const sInter = Number.isFinite(inter) ? inter : 0
   const [nx, ny, nz] = dims
   const [gm, wm, csf] = maps
+  const u8_0 = gm instanceof Uint8Array
+  const u8_1 = wm instanceof Uint8Array
+  const u8_2 = csf instanceof Uint8Array
 
   const acc = tissues.map(() => ({
     fracSum: 0,
@@ -293,35 +382,39 @@ export function computeCatLiteStats(
     anyMax: -Infinity,
   }))
 
+  const accumulate = (s, p, v, x, y, z) => {
+    if (p > 0 && Number.isFinite(p)) {
+      s.fracSum += p
+      if (p >= minProb) s.supportVoxels++
+      s.wSum += p * v
+      s.wSumSq += p * v * v
+      s.sumX += p * x
+      s.sumY += p * y
+      s.sumZ += p * z
+      if (v < s.anyMin) s.anyMin = v
+      if (v > s.anyMax) s.anyMax = v
+      if (p >= 0.5) {
+        if (v < s.coreMin) s.coreMin = v
+        if (v > s.coreMax) s.coreMax = v
+      }
+    }
+  }
+
   let i = 0
   for (let z = 0; z < nz; z++) {
     for (let y = 0; y < ny; y++) {
       for (let x = 0; x < nx; x++, i++) {
-        const p0 = gm[i]
-        const p1 = wm[i]
-        const p2 = csf[i]
-        if (p0 <= 0 && p1 <= 0 && p2 <= 0) continue
+        const raw0 = gm[i]
+        const raw1 = wm[i]
+        const raw2 = csf[i]
+        if (raw0 <= 0 && raw1 <= 0 && raw2 <= 0) continue
+        const p0 = u8_0 ? U8_TO_FRAC[raw0] : raw0
+        const p1 = u8_1 ? U8_TO_FRAC[raw1] : raw1
+        const p2 = u8_2 ? U8_TO_FRAC[raw2] : raw2
         const v = imgArr[i] * sSlope + sInter
-        const probs = [p0, p1, p2]
-        for (let t = 0; t < 3; t++) {
-          const p = probs[t]
-          if (p > 0 && Number.isFinite(p)) {
-            const s = acc[t]
-            s.fracSum += p
-            if (p >= minProb) s.supportVoxels++
-            s.wSum += p * v
-            s.wSumSq += p * v * v
-            s.sumX += p * x
-            s.sumY += p * y
-            s.sumZ += p * z
-            if (v < s.anyMin) s.anyMin = v
-            if (v > s.anyMax) s.anyMax = v
-            if (p >= 0.5) {
-              if (v < s.coreMin) s.coreMin = v
-              if (v > s.coreMax) s.coreMax = v
-            }
-          }
-        }
+        accumulate(acc[0], p0, v, x, y, z)
+        accumulate(acc[1], p1, v, x, y, z)
+        accumulate(acc[2], p2, v, x, y, z)
       }
     }
   }

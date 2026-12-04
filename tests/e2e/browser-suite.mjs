@@ -46,6 +46,10 @@ function parseNiftiGz(filePath) {
   const datatype = dv.getInt16(70, true)
   const bitpix = dv.getInt16(72, true)
   const voxOffset = Math.max(352, Math.round(dv.getFloat32(108, true)))
+  const rawSlope = dv.getFloat32(112, true)
+  const rawInter = dv.getFloat32(116, true)
+  const sclSlope = Number.isFinite(rawSlope) && rawSlope !== 0 ? rawSlope : 1
+  const sclInter = Number.isFinite(rawInter) ? rawInter : 0
   const nvox = dims[1] * dims[2] * dims[3]
   const body = raw.subarray(voxOffset)
   let voxels
@@ -60,7 +64,7 @@ function parseNiftiGz(filePath) {
   } else {
     throw new Error(`Unexpected NIfTI datatype ${datatype}`)
   }
-  return { dims, intentCode, datatype, bitpix, voxels }
+  return { dims, intentCode, datatype, bitpix, sclSlope, sclInter, voxels }
 }
 
 function bufferByteDiffFraction(a, b) {
@@ -139,8 +143,11 @@ async function runModelAndCollect(page, modelId, timeoutMs = 180_000) {
       uniqueClasses = fgCount > 0 ? 1 : 0
     } else if (seg?.kind === 'tissues') {
       const [gm, wm, csf] = seg.maps
+      const s0 = gm instanceof Uint8Array ? 1 / 255 : 1
+      const s1 = wm instanceof Uint8Array ? 1 / 255 : 1
+      const s2 = csf instanceof Uint8Array ? 1 / 255 : 1
       for (let i = 0; i < gm.length; i++) {
-        const s = gm[i] + wm[i] + csf[i]
+        const s = gm[i] * s0 + wm[i] * s1 + csf[i] * s2
         if (s > 0.03) fgCount++
         sampleSum += s
       }
@@ -320,7 +327,65 @@ try {
       })
       assert.ok(footerCheck, 'Expected live GM/WM/CSF tissue readout in footer')
       assert.ok(footerCheck.kLuma < footerCheck.vLuma, 'CAT-lite .loc-k labels should be dimmer than .loc-v values')
-      console.log(`  OK [pve UX]: DT_RGBA32 opacity diff=${(diffPve * 100).toFixed(2)}%, HUD & footer (${footerCheck.text}) verified.`)
+
+      // Verify zero-copy Uint8Array tissue views (saving 192 MiB Float32Array RAM + 16 MiB unused brain buffer)
+      const pveMemCheck = await page.evaluate(() => {
+        const seg = window.__brainchop.seg
+        return {
+          allUint8: seg.maps.every((m) => m instanceof Uint8Array),
+          zeroCopyGm: seg.maps[0].buffer === seg.rawTissues.gm,
+          zeroCopyWm: seg.maps[1].buffer === seg.rawTissues.wm,
+          zeroCopyCsf: seg.maps[2].buffer === seg.rawTissues.csf,
+          hasUnusedBrain: 'brain' in seg.rawTissues,
+        }
+      })
+      assert.equal(pveMemCheck.allUint8, true, 'PVE tissue maps must stay zero-copy Uint8Array views')
+      assert.equal(pveMemCheck.zeroCopyGm && pveMemCheck.zeroCopyWm && pveMemCheck.zeroCopyCsf, true, 'PVE maps must share backing ArrayBuffers with rawTissues')
+      assert.equal(pveMemCheck.hasUnusedBrain, false, 'Unused rawTissues.brain buffer should not be retained')
+
+      // Verify PVE Save Native (DT_UINT8 + scl_slope=1/255) and Save Conformed (float32 in [0,1])
+      await page.click('#saveBtn')
+      await page.waitForSelector('.save-sheet')
+      const nativePveDownloads = []
+      const onNativePveDl = (dl) => nativePveDownloads.push(dl)
+      page.on('download', onNativePveDl)
+      await page.click('.save-opt:has-text("Native space")')
+      await page.waitForFunction(() => !window.__brainchop.busy, { timeout: 60_000 })
+      page.off('download', onNativePveDl)
+      assert.equal(nativePveDownloads.length, 3, `Expected 3 PVE native downloads (gm, wm, csf), got ${nativePveDownloads.length}`)
+      for (const k of ['gm', 'wm', 'csf']) {
+        const dl = nativePveDownloads.find((d) => d.suggestedFilename().endsWith(`_${k}_native.nii.gz`))
+        assert.ok(dl, `Expected _${k}_native.nii.gz download`)
+        const parsed = parseNiftiGz(await dl.path())
+        assert.equal(parsed.datatype, 2, `PVE native ${k} should export as DT_UINT8`)
+        assert.ok(Math.abs(parsed.sclSlope - 1 / 255) < 1e-6, `PVE native ${k} should carry scl_slope=1/255, got ${parsed.sclSlope}`)
+        let maxV = 0
+        for (let i = 0; i < parsed.voxels.length; i++) if (parsed.voxels[i] > maxV) maxV = parsed.voxels[i]
+        assert.ok(maxV >= 200, `PVE native ${k} expected strong probabilities, max=${maxV}`)
+      }
+
+      await page.click('#saveBtn')
+      await page.waitForSelector('.save-sheet')
+      const confPveDownloads = []
+      const onConfPveDl = (dl) => confPveDownloads.push(dl)
+      page.on('download', onConfPveDl)
+      await page.click('.save-opt:has-text("Conformed space")')
+      await page.waitForFunction(() => !window.__brainchop.busy, { timeout: 90_000 })
+      page.off('download', onConfPveDl)
+      assert.equal(confPveDownloads.length, 3, `Expected 3 PVE conformed downloads, got ${confPveDownloads.length}`)
+      const confGmDl = confPveDownloads.find((d) => d.suggestedFilename().endsWith('_gm_conformed.nii.gz'))
+      assert.ok(confGmDl, 'Expected _gm_conformed.nii.gz download')
+      const confGmParsed = parseNiftiGz(await confGmDl.path())
+      assert.deepEqual(confGmParsed.dims, [3, 256, 256, 256], 'PVE conformed GM must be 256^3')
+      assert.equal(confGmParsed.datatype, 16, 'PVE conformed GM should be DT_FLOAT32')
+      let confMax = 0
+      for (let i = 0; i < confGmParsed.voxels.length; i++) {
+        const v = confGmParsed.voxels[i] * confGmParsed.sclSlope + confGmParsed.sclInter
+        if (v > confMax) confMax = v
+      }
+      assert.ok(confMax > 0.8 && confMax <= 1.01, `PVE conformed GM scaled max expected in (0.8, 1.0], got ${confMax}`)
+
+      console.log(`  OK [pve UX + Zero-Copy + Save]: DT_RGBA32 opacity diff=${(diffPve * 100).toFixed(2)}%, HUD & footer (${footerCheck.text}), Uint8 views, native & conformed exports verified.`)
     }
   }
 
