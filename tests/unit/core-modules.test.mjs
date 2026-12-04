@@ -17,7 +17,11 @@ import {
   getLabelHistogramU8,
 } from '../../src/stats.js'
 import {
+  isUnitQuantizedUint8Volume,
+  decodeTissueVolume,
   decodeTissueVolumeToFloat32,
+  readTissueFraction,
+  buildTissueNativeHeaderOverrides,
   buildCatLiteRgbaComposite,
   buildRasHdrOverrides,
   updateCatLiteRgbaOpacity,
@@ -201,6 +205,114 @@ test('PVE tissue fraction decode, DT_RGBA32 composite, fast opacity update, and 
   assert.ok(Math.abs(icvMm3 - 3.0) < 0.01)
   const csv = buildCatLiteStatsCsv(rows, icvMm3)
   assert.match(csv, /^tissue,name,volume_mm3,volume_cm3,pct_icv/)
+})
+
+test('PVE zero-copy Uint8Array views match Float32Array composite, stats, and Save headers', () => {
+  // Simulate NIfTI-1 header float32-rounded scl_slope = Math.fround(1 / 255)
+  const makeU8Vol = (arr) => {
+    const buf = new ArrayBuffer(352 + arr.length)
+    const view = new Uint8Array(buf, 352, arr.length)
+    view.set(arr)
+    return {
+      hdr: { datatypeCode: 2, numBitsPerVoxel: 8, scl_slope: Math.fround(1 / 255), scl_inter: 0 },
+      img: view,
+    }
+  }
+
+  // Exercise a wide spread of quantized fractions including threshold edges (0, 7, 8, 127, 128, 255)
+  const gmRaw = [0, 7, 8, 64, 127, 128, 200, 255]
+  const wmRaw = [0, 0, 10, 128, 128, 64, 55, 0]
+  const csfRaw = [255, 248, 237, 63, 0, 63, 0, 0]
+  const gmVol = makeU8Vol(gmRaw)
+  const wmVol = makeU8Vol(wmRaw)
+  const csfVol = makeU8Vol(csfRaw)
+
+  assert.equal(isUnitQuantizedUint8Volume(gmVol), true)
+  assert.equal(
+    isUnitQuantizedUint8Volume({ hdr: { scl_slope: 1, scl_inter: 0 }, img: new Uint8Array(4) }),
+    false,
+  )
+  assert.equal(
+    isUnitQuantizedUint8Volume({ hdr: { scl_slope: 1 / 255, scl_inter: 0.1 }, img: new Uint8Array(4) }),
+    false,
+  )
+  assert.equal(
+    isUnitQuantizedUint8Volume({ hdr: { scl_slope: 1 / 255, scl_inter: 0 }, img: new Float32Array(4) }),
+    false,
+  )
+
+  // Zero-copy contract: decodeTissueVolume returns the exact backing Uint8Array view
+  const u8Maps = [decodeTissueVolume(gmVol), decodeTissueVolume(wmVol), decodeTissueVolume(csfVol)]
+  assert.equal(u8Maps[0], gmVol.img)
+  assert.equal(u8Maps[0].buffer, gmVol.img.buffer)
+  assert.equal(u8Maps[0].byteOffset, 352)
+  assert.ok(u8Maps.every((m) => m instanceof Uint8Array))
+
+  // Non-standard volumes fall back to Float32Array cleanly
+  const f32Fallback = decodeTissueVolume({
+    hdr: { scl_slope: 0.5, scl_inter: 0 },
+    img: new Uint8Array([0, 1, 2]),
+  })
+  assert.ok(f32Fallback instanceof Float32Array)
+  assert.ok(Math.abs(f32Fallback[1] - 0.5) < 1e-6)
+
+  const f32Maps = [
+    decodeTissueVolumeToFloat32(gmVol),
+    decodeTissueVolumeToFloat32(wmVol),
+    decodeTissueVolumeToFloat32(csfVol),
+  ]
+
+  // readTissueFraction parity
+  for (let i = 0; i < gmRaw.length; i++) {
+    assert.ok(Math.abs(readTissueFraction(u8Maps[0], i) - readTissueFraction(f32Maps[0], i)) < 1e-6)
+  }
+
+  // Exact RGBA32 composite parity in native order, isolated tissue mode, and RAS reoriented layout
+  const rasLayout = {
+    dimsRAS: [3, 2, 2, 2],
+    img2RASstart: [1, 0, 0],
+    img2RASstep: [-1, 2, 4],
+  }
+  for (const iso of [null, 0, 1, 2]) {
+    for (const layout of [null, rasLayout]) {
+      const compU8 = buildCatLiteRgbaComposite(u8Maps, null, iso, 0.75, layout)
+      const compF32 = buildCatLiteRgbaComposite(f32Maps, null, iso, 0.75, layout)
+      assert.deepEqual(compU8.rgba, compF32.rgba)
+      assert.deepEqual(compU8.activeAlphaOffsets, compF32.activeAlphaOffsets)
+      assert.deepEqual(compU8.activeBaseAlpha, compF32.activeBaseAlpha)
+      assert.equal(compU8.isRasOrdered, compF32.isRasOrdered)
+    }
+  }
+
+  // Partial-volume statistics parity
+  const baseImg = new Uint8Array([10, 40, 80, 120, 160, 190, 210, 240])
+  const statsU8 = computeCatLiteStats(baseImg, u8Maps, 1.5, [2, 2, 2], null, { slope: 1, inter: 0 })
+  const statsF32 = computeCatLiteStats(baseImg, f32Maps, 1.5, [2, 2, 2], null, { slope: 1, inter: 0 })
+  assert.ok(Math.abs(statsU8.icvMm3 - statsF32.icvMm3) < 1e-5)
+  assert.equal(statsU8.rows.length, statsF32.rows.length)
+  for (let t = 0; t < statsU8.rows.length; t++) {
+    const a = statsU8.rows[t]
+    const b = statsF32.rows[t]
+    assert.equal(a.supportVoxels, b.supportVoxels)
+    assert.ok(Math.abs(a.volume_mm3 - b.volume_mm3) < 1e-5)
+    assert.ok(Math.abs(a.mean - b.mean) < 1e-4)
+    assert.ok(Math.abs(a.stdev - b.stdev) < 1e-4)
+    assert.equal(a.min, b.min)
+    assert.equal(a.max, b.max)
+    for (let k = 0; k < 3; k++) {
+      assert.ok(Math.abs(a.centroidVox[k] - b.centroidVox[k]) < 1e-5)
+    }
+  }
+
+  // Native Save header overrides match backing storage datatype
+  const u8Hdr = buildTissueNativeHeaderOverrides(u8Maps[0])
+  assert.equal(u8Hdr.datatypeCode, 2)
+  assert.equal(u8Hdr.numBitsPerVoxel, 8)
+  assert.ok(Math.abs(u8Hdr.scl_slope - 1 / 255) < 1e-9)
+  const f32Hdr = buildTissueNativeHeaderOverrides(f32Maps[0])
+  assert.equal(f32Hdr.datatypeCode, 16)
+  assert.equal(f32Hdr.numBitsPerVoxel, 32)
+  assert.equal(f32Hdr.scl_slope, 1)
 })
 
 test('parseUncompressedNifti1 parses little-endian NIfTI-1 headers and scaled voxels', () => {
