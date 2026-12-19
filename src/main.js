@@ -35,6 +35,7 @@ import {
   downloadVolume,
   serializeVolumeToBytes,
   parseUncompressedNifti1,
+  buildFastMaskOverlaySpec,
   describeSeries,
   readDropItems,
   convertDicomFiles,
@@ -118,6 +119,7 @@ function cloneOverlayVolume(src, img, name, hdrOverrides = {}, volOverrides = {}
     img2RASstep: src.img2RASstep ? [...src.img2RASstep] : undefined,
     frac2mm: cloneArr(src.frac2mm),
     frac2mmOrtho: cloneArr(src.frac2mmOrtho),
+    ...(src.volScale ? { volScale: cloneArr(src.volScale) } : {}),
     name,
     id: createVolumeId(),
     url: '',
@@ -945,11 +947,19 @@ async function main() {
           parsedMask.img instanceof Uint8Array
             ? parsedMask.img
             : new Uint8Array(parsedMask.img)
-        const overlayVol = await nv.prepareVolume({
-          url: new File([result.image], 'brain_stripped.nii'),
-          colormap: 'copper2',
-          opacity,
-        })
+        const fastMask = buildFastMaskOverlaySpec(result.image, base)
+        const overlayVol = fastMask
+          ? cloneOverlayVolume(base, fastMask.img, 'brain_stripped.nii', fastMask.hdrOverrides, {
+              ...fastMask.volOverrides,
+              colormap: 'copper2',
+              colorMap: 'copper2',
+              opacity,
+            })
+          : await nv.prepareVolume({
+              url: new File([result.image], 'brain_stripped.nii'),
+              colormap: 'copper2',
+              opacity,
+            })
         await swapOverlay(overlayVol)
         seg = {
           kind: 'mask',
@@ -959,12 +969,17 @@ async function main() {
           mask: maskU8,
           stats: null,
         }
-        let fg = 0
-        for (let i = 0; i < maskU8.length; i++) if (maskU8[i] > 0) fg++
+        let hasFg = false
+        for (let i = 0; i < maskU8.length; i++) {
+          if (maskU8[i] > 0) {
+            hasFg = true
+            break
+          }
+        }
         labelSummary = {
           Expect_Labels: 2,
-          Actual_Labels: fg > 0 ? 2 : 1,
-          NumLabels_Match: fg > 0,
+          Actual_Labels: hasFg ? 2 : 1,
+          NumLabels_Match: hasFg,
         }
       } else {
         const labelOpts = {
