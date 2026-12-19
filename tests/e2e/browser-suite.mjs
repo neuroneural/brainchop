@@ -3,7 +3,7 @@
  *
  * Tests:
  *   1. Zero external network requests, static baked stars, crossOriginIsolated=true, exact model menu
- *   2. WebGPU V4 across all 5 model modes (mindgrab, mindmap, pve CAT-lite, mindsnap, mindmap-fast)
+ *   2. WebGPU V4 across all 6 model modes (mindgrab, mindgrab-fast, mindmap, pve CAT-lite, mindsnap, mindmap-fast)
  *      + monotonic worker onProgress + main-thread rAF responsiveness
  *   3. WebGPU LowMem128 (`?webgpuMode=low-memory`) parity with standard WebGPU
  *   4. WebGL2 fallback (`?backend=webgl2`) + Dice parity vs WebGPU
@@ -251,14 +251,15 @@ try {
       ['pve', '\u2154\u{1F9E0} Tissue fraction maps (GM/WM/CSF)', false],
       ['mindsnap', '\u{1FA93}\u{1F52A} Desikan-Killiany Atlas', false],
       ['divider', '-----------------', true],
+      ['mindgrab-fast', '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (fast)', false],
       ['mindmap-fast', '\u26A1\u{1FA93} Subcortical + Tissue (fast)', false],
     ],
   )
   console.log('  OK: crossOriginIsolated=true, 0 external requests, star=646, exact menu verified.')
 
-  // Run all 5 models on WebGPU and save reference label buffers for parity checks
+  // Run all 6 models on WebGPU and save reference label buffers for parity checks
   const refSnapshots = {}
-  for (const modelId of ['mindgrab', 'mindmap', 'pve', 'mindmap-fast', 'mindsnap']) {
+  for (const modelId of ['mindgrab', 'mindgrab-fast', 'mindmap', 'pve', 'mindmap-fast', 'mindsnap']) {
     const info = await runModelAndCollect(page, modelId)
     assert.equal(info.run.backend, 'webgpu', `Expected WebGPU for ${modelId}, got ${info.run.backend}`)
     assert.ok(info.rafTicks >= 5, `${modelId} main thread should stay responsive (rAF ticks=${info.rafTicks})`)

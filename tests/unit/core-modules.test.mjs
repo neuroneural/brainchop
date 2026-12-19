@@ -48,10 +48,12 @@ test('MODEL_MENU matches brainchop-test layout & icons (excluding DK-50 and lesi
       ['pve', '\u2154\u{1F9E0} Tissue fraction maps (GM/WM/CSF)'],
       ['mindsnap', '\u{1FA93}\u{1F52A} Desikan-Killiany Atlas'],
       ['divider', '-----------------'],
+      ['mindgrab-fast', '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (fast)'],
       ['mindmap-fast', '\u26A1\u{1FA93} Subcortical + Tissue (fast)'],
     ],
   )
   assert.equal(findModelEntry('16chan18cls')?.id, 'mindmap-fast')
+  assert.equal(findModelEntry('mindgrab_fast')?.id, 'mindgrab-fast')
   assert.equal(findModelEntry('cat-lite')?.id, 'pve')
   assert.equal(findModelEntry('0')?.id, 'mindgrab')
   assert.equal(findModelEntry('divider'), null)
@@ -101,6 +103,7 @@ test('CITATIONS lists Aperture Neuro 2024 primary, MindGrab 2026, and JOSS 2023'
 
 test('FreeSurfer ColorLUT remaps @brainchop/core mindmap, mindmap-fast, and mindsnap labels', () => {
   assert.equal(buildFreeSurferLut(MODELS.mindgrab.colormap.labels), null)
+  assert.equal(buildFreeSurferLut(MODELS['mindgrab-fast'].colormap.labels), null)
 
   for (const modelKey of ['mindmap', 'mindmap-fast', 'mindsnap']) {
     const lut = buildFreeSurferLut(MODELS[modelKey].colormap.labels)
