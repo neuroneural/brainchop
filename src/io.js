@@ -138,6 +138,8 @@ export function parseUncompressedNifti1(arrayBuffer) {
   let img
   if (datatype === 2) {
     img = new Uint8Array(body.buffer, body.byteOffset, nvox)
+  } else if (datatype === 256) {
+    img = new Int8Array(body.buffer, body.byteOffset, nvox)
   } else if (datatype === 4) {
     const aligned = body.byteOffset % 2 === 0 ? body : Uint8Array.from(body)
     img = new Int16Array(aligned.buffer, aligned.byteOffset, nvox)
@@ -147,6 +149,9 @@ export function parseUncompressedNifti1(arrayBuffer) {
   } else if (datatype === 8) {
     const aligned = body.byteOffset % 4 === 0 ? body : Uint8Array.from(body)
     img = new Int32Array(aligned.buffer, aligned.byteOffset, nvox)
+  } else if (datatype === 768) {
+    const aligned = body.byteOffset % 4 === 0 ? body : Uint8Array.from(body)
+    img = new Uint32Array(aligned.buffer, aligned.byteOffset, nvox)
   } else if (datatype === 16) {
     const aligned = body.byteOffset % 4 === 0 ? body : Uint8Array.from(body)
     img = new Float32Array(aligned.buffer, aligned.byteOffset, nvox)
@@ -160,6 +165,83 @@ export function parseUncompressedNifti1(arrayBuffer) {
   return {
     hdr: { dims, pixDims, datatypeCode: datatype, numBitsPerVoxel: bitpix, scl_slope, scl_inter },
     img,
+  }
+}
+
+/**
+ * Build fast cloneOverlayVolume inputs for a native-space skull-stripped NIfTI
+ * returned by @brainchop/core, bypassing NiiVue's async File/Worker decode and
+ * 16.77M-voxel quantile scan when geometry and calibration match `base`.
+ * Returns `null` when callers should fall back to `nv.prepareVolume(...)`.
+ */
+export function buildFastMaskOverlaySpec(resultImageBuffer, base) {
+  if (
+    !resultImageBuffer ||
+    !base?.dims ||
+    !base?.dimsRAS ||
+    !base?.img2RASstart ||
+    !base?.img2RASstep ||
+    !Number.isFinite(base.calMin) ||
+    !Number.isFinite(base.calMax) ||
+    !(base.calMax > base.calMin)
+  ) {
+    return null
+  }
+  let parsed
+  try {
+    parsed = parseUncompressedNifti1(resultImageBuffer)
+  } catch {
+    return null
+  }
+  const { hdr } = parsed
+  const nx = base.dims[1]
+  const ny = base.dims[2]
+  const nz = base.dims[3]
+  if (
+    hdr.dims[1] !== nx ||
+    hdr.dims[2] !== ny ||
+    hdr.dims[3] !== nz ||
+    parsed.img.length !== nx * ny * nz
+  ) {
+    return null
+  }
+
+  let img = parsed.img
+  let datatypeCode = hdr.datatypeCode
+  let numBitsPerVoxel = hdr.numBitsPerVoxel
+  // Match NiiVue's volume loader: downcast DT_FLOAT64 to DT_FLOAT32 for WebGL2.
+  if (datatypeCode === 64) {
+    img = Float32Array.from(img)
+    datatypeCode = 16
+    numBitsPerVoxel = 32
+  }
+
+  const calMin = base.calMin
+  const calMax = base.calMax
+  const robustMin = Number.isFinite(base.robustMin) ? base.robustMin : calMin
+  const robustMax = Number.isFinite(base.robustMax) ? base.robustMax : calMax
+  const globalMin = Number.isFinite(base.globalMin) ? base.globalMin : robustMin
+  const globalMax = Number.isFinite(base.globalMax) ? base.globalMax : robustMax
+
+  return {
+    img,
+    hdrOverrides: {
+      datatypeCode,
+      numBitsPerVoxel,
+      scl_slope: hdr.scl_slope,
+      scl_inter: hdr.scl_inter,
+      cal_min: calMin,
+      cal_max: calMax,
+      intent_code: 0,
+    },
+    volOverrides: {
+      calMin,
+      calMax,
+      robustMin,
+      robustMax,
+      globalMin,
+      globalMax,
+    },
   }
 }
 

@@ -30,6 +30,7 @@ import {
 } from '../../src/pve-overlay.js'
 import {
   parseUncompressedNifti1,
+  buildFastMaskOverlaySpec,
   stripNiftiExt,
   isAppleWebKitBrowser,
   supportsDirectoryPicker,
@@ -548,4 +549,78 @@ test('buildRasHdrOverrides preserves row-major matRAS affine and RAS pixDims on 
   assert.equal(qOnlyOverrides.qform_code, 0)
   assert.equal(qOnlyOverrides.sform_code, 2)
   assert.deepEqual([qOnlyOverrides.qoffset_x, qOnlyOverrides.qoffset_y, qOnlyOverrides.qoffset_z], [0, 0, 0])
+})
+
+test('buildFastMaskOverlaySpec builds zero-worker clone specs and falls back cleanly on edge cases', () => {
+  const makeNii = ({ dims = [3, 2, 3, 4], datatype = 2, bitpix = 8, slope = 1, inter = 0, values }) => {
+    const bpe = bitpix / 8
+    const buf = new ArrayBuffer(352 + values.length * bpe)
+    const dv = new DataView(buf)
+    dv.setInt32(0, 348, true)
+    for (let i = 0; i < 4; i++) dv.setInt16(40 + i * 2, dims[i], true)
+    dv.setInt16(70, datatype, true)
+    dv.setInt16(72, bitpix, true)
+    dv.setFloat32(108, 352, true)
+    dv.setFloat32(112, slope, true)
+    dv.setFloat32(116, inter, true)
+    const byteView = new Uint8Array(buf, 352)
+    byteView.set(new Uint8Array(values.buffer, values.byteOffset, values.byteLength))
+    return buf
+  }
+
+  const base = {
+    dims: [3, 2, 3, 4],
+    dimsRAS: [3, 2, 3, 4],
+    img2RASstart: [0, 0, 0],
+    img2RASstep: [1, 2, 6],
+    calMin: 5,
+    calMax: 180,
+    robustMin: 5,
+    robustMax: 180,
+    globalMin: 0,
+    globalMax: 255,
+  }
+
+  // 1. Standard uint8 brain volume
+  const u8Vals = new Uint8Array(24).map((_, i) => i * 10)
+  const u8Spec = buildFastMaskOverlaySpec(makeNii({ datatype: 2, bitpix: 8, values: u8Vals }), base)
+  assert.ok(u8Spec)
+  assert.ok(u8Spec.img instanceof Uint8Array)
+  assert.deepEqual(Array.from(u8Spec.img), Array.from(u8Vals))
+  assert.equal(u8Spec.hdrOverrides.datatypeCode, 2)
+  assert.equal(u8Spec.volOverrides.calMin, 5)
+  assert.equal(u8Spec.volOverrides.calMax, 180)
+
+  // 2. Scaled int16 volume preserves datatype and scl_slope/scl_inter
+  const i16Vals = new Int16Array(24).map((_, i) => i - 10)
+  const i16Spec = buildFastMaskOverlaySpec(
+    makeNii({ datatype: 4, bitpix: 16, slope: 0.5, inter: -100, values: i16Vals }),
+    base,
+  )
+  assert.ok(i16Spec)
+  assert.ok(i16Spec.img instanceof Int16Array)
+  assert.equal(i16Spec.hdrOverrides.datatypeCode, 4)
+  assert.equal(i16Spec.hdrOverrides.scl_slope, 0.5)
+  assert.equal(i16Spec.hdrOverrides.scl_inter, -100)
+
+  // 3. DT_FLOAT64 downcasts to DT_FLOAT32 for WebGL2 texture upload
+  const f64Vals = new Float64Array(24).map((_, i) => i * 1.25)
+  const f64Spec = buildFastMaskOverlaySpec(
+    makeNii({ datatype: 64, bitpix: 64, values: f64Vals }),
+    base,
+  )
+  assert.ok(f64Spec)
+  assert.ok(f64Spec.img instanceof Float32Array)
+  assert.equal(f64Spec.hdrOverrides.datatypeCode, 16)
+  assert.equal(f64Spec.hdrOverrides.numBitsPerVoxel, 32)
+  assert.equal(f64Spec.img[3], 3.75)
+
+  // 4. Fallback cases return null (caller uses nv.prepareVolume)
+  assert.equal(
+    buildFastMaskOverlaySpec(makeNii({ dims: [3, 4, 3, 2], datatype: 2, bitpix: 8, values: u8Vals }), base),
+    null,
+  )
+  assert.equal(buildFastMaskOverlaySpec(new ArrayBuffer(16), base), null)
+  assert.equal(buildFastMaskOverlaySpec(makeNii({ datatype: 2, bitpix: 8, values: u8Vals }), { ...base, calMin: 10, calMax: 10 }), null)
+  assert.equal(buildFastMaskOverlaySpec(makeNii({ datatype: 2, bitpix: 8, values: u8Vals }), { ...base, dimsRAS: null }), null)
 })
