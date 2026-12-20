@@ -1,6 +1,6 @@
 /**
- * Model menu definitions mapped onto @brainchop/core's four canonical models
- * (mindgrab, mindmap, mindsnap, mindmap-fast) plus continuous tissue fractions (PVE).
+ * Model menu definitions mapped onto @brainchop/core's five canonical models
+ * (mindgrab, mindgrab-fast, mindmap, mindsnap, mindmap-fast) plus continuous tissue fractions (PVE).
  *
  * Icon notation (matching BrainChop conventions):
  *   🪓  robust models
@@ -61,6 +61,16 @@ export const MODEL_MENU = [
     label: '-----------------',
   },
   {
+    id: 'mindgrab-fast',
+    coreModel: 'mindgrab-fast',
+    kind: 'mask',
+    label: '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (fast)',
+    shortLabel: 'mindgrab-fast',
+    description:
+      'Fast lightweight omnimodal skull stripping (mindgrab-fast) delivering brain extraction across T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, and PET.',
+    underlayOpacity: 0,
+  },
+  {
     id: 'mindmap-fast',
     coreModel: 'mindmap-fast',
     kind: 'labels',
@@ -77,6 +87,7 @@ const VALID_VIEWERS = new Set(['webgl2', 'webgpu'])
 
 const MODEL_ALIASES = {
   '16chan18cls': 'mindmap-fast',
+  mindgrab_fast: 'mindgrab-fast',
   'mindmap-18': 'mindmap',
   'mindsnap-104': 'mindsnap',
   'cat-lite': 'pve',
@@ -101,7 +112,7 @@ export function findModelEntry(idOrAlias) {
  * Parse power-user URL query overrides without cluttering the toolbar UI.
  *
  * Supported flags:
- *   ?model=mindgrab|mindmap|pve|mindsnap|mindmap-fast
+ *   ?model=mindgrab|mindgrab-fast|mindmap|pve|mindsnap|mindmap-fast
  *   ?backend=auto|webgpu|webgl2|cpu   (alias: ?inference=...)
  *   ?webgpuMode=auto|standard|low-memory|recalibrate
  *   ?disableSubgroups=1  (force WebGPU shared-memory epilogue)
