@@ -24,13 +24,14 @@ BrainChop runs 3D MeshNet volumetric segmentation entirely on the user's device 
 
 ## Models
 
-- **🪓🧠 Omnimodal Skull Stripping** (`mindgrab`) — Modality-agnostic skull stripping & brain masking (T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, PET) · [Hugging Face Model](https://huggingface.co/neuroneural/mindgrab) · [Interactive HF Space](https://huggingface.co/spaces/neuroneural/mindgrab)
+- **⚡🪓🧠 Omnimodal Skull Stripping** (`mindgrab-fast`, default) — Fast lightweight modality-agnostic skull stripping & brain masking (T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, PET) · [Model Card](https://github.com/neuroneural/brainchop-core/blob/main/docs/model-cards/mindgrab-fast.md)
 - **🪓 Subcortical + Tissue** (`mindmap`) — Primary 18-class cortical & subcortical parcellation
 - **⅔🧠 Tissue fraction maps (GM/WM/CSF)** (`mindmap` PVE) — Continuous GM/WM/CSF partial-volume estimation (experimental)
 - **🪓🔪 Desikan-Killiany Atlas** (`mindsnap`) — 104-region Desikan-Killiany cortical + subcortical + 5-part corpus callosum parcellation
+- **📄🪓🧠 Omnimodal Skull Stripping (NeuroImage 2026)** (`mindgrab`) — Original published NeuroImage 2026 MindGrab model for paper replication · [Hugging Face Model](https://huggingface.co/neuroneural/mindgrab) · [Interactive HF Space](https://huggingface.co/spaces/neuroneural/mindgrab)
 - **⚡🪓 Subcortical + Tissue (fast)** (`mindmap-fast`) — Fast lightweight 18-class parcellation
 
-*Icon key:* 🪓 robust models &middot; ⚡ fast lightweight model &middot; 🔪 sharp high-detail cortical parcellation.
+*Icon key:* 🪓 robust models &middot; ⚡ fast lightweight model &middot; 🔪 sharp high-detail cortical parcellation &middot; 📄 published paper reference model.
 
 *Intended for research and educational use; not cleared as a medical device for clinical diagnosis.*
 
@@ -46,7 +47,7 @@ npm run test:e2e    # Real-browser Playwright E2E suite (WebGPU, WebGL2, CPU WAS
 
 ### URL Flags for Power Users
 
-- `?model=mindgrab|mindmap|pve|mindsnap|mindmap-fast` — Auto-run a model on load
+- `?model=mindgrab-fast|mindgrab|mindmap|pve|mindsnap|mindmap-fast` — Auto-run a model on load
 - `?backend=auto|webgpu|webgl2|cpu` — Force a specific compute backend
 - `?webgpuMode=auto|standard|low-memory|recalibrate` — Override WebGPU V4 memory/pacing auto-detection
 - `?viewer=webgl2|webgpu` — Select NiiVue's viewer renderer

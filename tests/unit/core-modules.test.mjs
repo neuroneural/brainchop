@@ -39,23 +39,25 @@ import {
 } from '../../src/io.js'
 import { computeStageTimings, parseV4PlanFromLog } from '../../src/diagnostics.js'
 
-test('MODEL_MENU matches brainchop-test layout & icons (excluding DK-50 and lesion scan)', () => {
+test('MODEL_MENU puts mindgrab-fast first and keeps published NeuroImage 2026 mindgrab selectable', () => {
   assert.deepEqual(
     MODEL_MENU.map((m) => [m.id, m.label]),
     [
-      ['mindgrab', '\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping'],
+      ['mindgrab-fast', '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping'],
       ['mindmap', '\u{1FA93} Subcortical + Tissue'],
       ['pve', '\u2154\u{1F9E0} Tissue fraction maps (GM/WM/CSF)'],
       ['mindsnap', '\u{1FA93}\u{1F52A} Desikan-Killiany Atlas'],
       ['divider', '-----------------'],
-      ['mindgrab-fast', '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (fast)'],
+      ['mindgrab', '\u{1F4C4}\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (NeuroImage 2026)'],
       ['mindmap-fast', '\u26A1\u{1FA93} Subcortical + Tissue (fast)'],
     ],
   )
   assert.equal(findModelEntry('16chan18cls')?.id, 'mindmap-fast')
   assert.equal(findModelEntry('mindgrab_fast')?.id, 'mindgrab-fast')
+  assert.equal(findModelEntry('mindgrab')?.id, 'mindgrab')
   assert.equal(findModelEntry('cat-lite')?.id, 'pve')
-  assert.equal(findModelEntry('0')?.id, 'mindgrab')
+  assert.equal(findModelEntry('0')?.id, 'mindgrab-fast')
+  assert.equal(findModelEntry('5')?.id, 'mindgrab')
   assert.equal(findModelEntry('divider'), null)
   assert.equal(findModelEntry('4'), null)
 })
