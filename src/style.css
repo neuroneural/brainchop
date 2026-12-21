@@ -1789,6 +1789,13 @@ dialog a {
   color: #dde1e7;
 }
 
+.cite-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9aa4b2;
+}
+
 .cite-links {
   display: flex;
   flex-wrap: wrap;

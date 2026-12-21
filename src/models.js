@@ -1,22 +1,23 @@
 /**
  * Model menu definitions mapped onto @brainchop/core's five canonical models
- * (mindgrab, mindgrab-fast, mindmap, mindsnap, mindmap-fast) plus continuous tissue fractions (PVE).
+ * (mindgrab-fast, mindgrab, mindmap, mindsnap, mindmap-fast) plus continuous tissue fractions (PVE).
  *
  * Icon notation (matching BrainChop conventions):
  *   🪓  robust models
  *   ⚡  fast lightweight model
  *   🔪  sharp high-detail cortical parcellation models
+ *   📄  published paper reference model
  */
 
 export const MODEL_MENU = [
   {
-    id: 'mindgrab',
-    coreModel: 'mindgrab',
+    id: 'mindgrab-fast',
+    coreModel: 'mindgrab-fast',
     kind: 'mask',
-    label: '\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping',
-    shortLabel: 'mindgrab',
+    label: '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping',
+    shortLabel: 'mindgrab-fast',
     description:
-      'Omnimodal skull stripping (mindgrab) delivering brain extraction across T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, and PET.',
+      'Default fast lightweight omnimodal skull stripping (mindgrab-fast, 21K params, ~6x faster) delivering brain extraction across T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, and PET.',
     underlayOpacity: 0,
   },
   {
@@ -61,13 +62,13 @@ export const MODEL_MENU = [
     label: '-----------------',
   },
   {
-    id: 'mindgrab-fast',
-    coreModel: 'mindgrab-fast',
+    id: 'mindgrab',
+    coreModel: 'mindgrab',
     kind: 'mask',
-    label: '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (fast)',
-    shortLabel: 'mindgrab-fast',
+    label: '\u{1F4C4}\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (NeuroImage 2026)',
+    shortLabel: 'mindgrab (2026)',
     description:
-      'Fast lightweight omnimodal skull stripping (mindgrab-fast) delivering brain extraction across T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, and PET.',
+      'Published NeuroImage 2026 MindGrab model (mindgrab) for exact paper replication across T1, T2, FLAIR, DWI, EPI, MRA, PDw, qT1, CT, and PET.',
     underlayOpacity: 0,
   },
   {

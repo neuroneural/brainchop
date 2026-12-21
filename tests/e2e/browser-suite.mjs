@@ -246,12 +246,12 @@ try {
   assert.deepEqual(
     boot.options.slice(1).map((o) => [o.value, o.text, o.disabled]),
     [
-      ['mindgrab', '\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping', false],
+      ['mindgrab-fast', '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping', false],
       ['mindmap', '\u{1FA93} Subcortical + Tissue', false],
       ['pve', '\u2154\u{1F9E0} Tissue fraction maps (GM/WM/CSF)', false],
       ['mindsnap', '\u{1FA93}\u{1F52A} Desikan-Killiany Atlas', false],
       ['divider', '-----------------', true],
-      ['mindgrab-fast', '\u26A1\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (fast)', false],
+      ['mindgrab', '\u{1F4C4}\u{1FA93}\u{1F9E0} Omnimodal Skull Stripping (NeuroImage 2026)', false],
       ['mindmap-fast', '\u26A1\u{1FA93} Subcortical + Tissue (fast)', false],
     ],
   )

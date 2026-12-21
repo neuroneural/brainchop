@@ -28,10 +28,12 @@ export const CITATIONS = [
   },
   {
     id: 'mindgrab',
-    badge: 'Skull Stripping \u00b7 MindGrab',
+    badge: 'Skull Stripping \u00b7 MindGrab (NeuroImage 2026)',
     title: 'MindGrab (Omnimodal Skull Stripping)',
     formatted:
       'Armina Fani, Mike Doan, Isabelle Le, Alex Fedorov, Malte Hoffmann, Chris Rorden, and Sergey Plis. MindGrab: A spectrally-motivated architecture for accessible deep learning in neuroimaging. NeuroImage, 338:122074, 2026.',
+    note:
+      'The default skull-stripping model (mindgrab-fast) is a distilled 8-channel successor to MindGrab. The original NeuroImage 2026 weights remain available in the model menu for exact paper replication.',
     links: [
       { label: 'DOI: 10.1016/j.neuroimage.2026.122074', href: 'https://doi.org/10.1016/j.neuroimage.2026.122074' },
       {
@@ -39,6 +41,10 @@ export const CITATIONS = [
         href: 'https://www.sciencedirect.com/science/article/pii/S1053811926003897',
       },
       { label: 'PubMed (PMID: 42331200)', href: 'https://pubmed.ncbi.nlm.nih.gov/42331200/' },
+      {
+        label: 'Model Card (mindgrab-fast)',
+        href: 'https://github.com/neuroneural/brainchop-core/blob/main/docs/model-cards/mindgrab-fast.md',
+      },
     ],
     bibtex: `@article{fani2026mindgrab,
   author  = {Fani, Armina and Doan, Mike and Le, Isabelle and Fedorov, Alex and Hoffmann, Malte and Rorden, Chris and Plis, Sergey},
@@ -125,6 +131,13 @@ export function buildCiteModalContent() {
     ref.className = 'cite-ref'
     ref.textContent = item.formatted
     card.appendChild(ref)
+
+    if (item.note) {
+      const note = document.createElement('p')
+      note.className = 'cite-note'
+      note.textContent = item.note
+      card.appendChild(note)
+    }
 
     const linksRow = document.createElement('div')
     linksRow.className = 'cite-links'
